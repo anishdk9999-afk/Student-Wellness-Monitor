@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Wellness App</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root { --card-bg: #ffffff; --bg: #f6f7fb; --accent: #2563eb; }
+    body { font-family: Arial, sans-serif; margin: 0; background: var(--bg); color: #0f172a; }
+    .container { max-width: 900px; margin: 32px auto; padding: 16px; }
+    header { display:flex; justify-content:space-between; align-items:center; }
+    h1 { margin:0; font-size:1.6rem; }
+    .grid { display:grid; grid-template-columns: 1fr; gap:16px; margin-top:16px; }
+    @media(min-width:800px){ .grid { grid-template-columns: 1fr 1fr; } }
+    .card { background: var(--card-bg); padding:16px; border-radius:12px; box-shadow: 0 6px 18px rgba(2,6,23,0.06); }
+    input[type=range]{ width:100%; }
+    textarea { width:100%; min-height:60px; resize:vertical; padding:8px; border-radius:8px; border:1px solid #e6eef8; }
+    button { background:var(--accent); color:white; border:none; padding:8px 12px; border-radius:8px; cursor:pointer; }
+    small { color:#475569; }
+    ul { padding-left:20px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>My Wellness</h1>
+        <small>Daily check-ins • Personalized tips • Trends</small>
+      </div>
+      <div><small id="status">Ready</small></div>
+    </header>
+
+    <!-- Mood check-in card -->
+    <div class="card">
+      <h3>Daily Mood Check-in</h3>
+      <label for="mood">How are you feeling today? <small>(1 low — 10 high)</small></label>
+      <input id="mood" type="range" min="1" max="10" value="7" 
+             oninput="document.getElementById('moodVal').innerText=this.value">
+      <div style="font-weight:600; font-size:1.2rem;">
+        <span id="moodVal">7</span>/10
+      </div>
+      <textarea id="note" placeholder="Write a sentence about how you feel (optional)"></textarea>
+      <div style="margin-top:8px; display:flex; gap:8px; align-items:center;">
+        <button onclick="saveCheckin()">Save</button>
+        <button style="background:#dc2626" onclick="clearData()">Clear Data</button>
+        <div id="msg" style="color:#0f172a;"></div>
+      </div>
+    </div>
+
+    <!-- Grid with recommendations and chart -->
+    <div class="grid">
+      <div class="card">
+        <h3>Recommendations</h3>
+        <ul id="recs"></ul>
+      </div>
+
+      <div class="card">
+        <h3>Mood Trends</h3>
+        <canvas id="chart" width="400" height="200"></canvas>
+        <h4 style="margin-top:12px;">Recent Check-ins</h4>
+        <ul id="history"></ul>
+      </div>
+    </div>
+
+    <footer style="margin-top:16px; font-size:12px; color:#475569;">
+      Not a substitute for professional help. If you're in crisis, contact local emergency services.
+    </footer>
+  </div>
+
+<script>
+  // Store check-ins in browser localStorage
+  let checkins = JSON.parse(localStorage.getItem("checkins") || "[]");
+  let chartInstance = null;
+
+  // Simple sentiment analysis
+  function analyzeSentiment(note){
+    if (!note) return 0;
+    const positive = ['good','happy','great','love','awesome','calm','relaxed','ok','okay'];
+    const negative = ['bad','sad','tired','angry','stress','anxious','depressed','upset','worried'];
+    let score=0;
+    note.toLowerCase().split(/\W+/).forEach(w=>{
+      if(positive.includes(w)) score++;
+      if(negative.includes(w)) score--;
+    });
+    return score;
+  }
+
+  // Save a check-in
+  function saveCheckin(){
+    const mood = Number(document.getElementById("mood").value);
+    const note = document.getElementById("note").value;
+    const sentiment = analyzeSentiment(note);
+    const entry = { mood, note, sentiment, created_at: new Date().toISOString() };
+    checkins.push(entry);
+    localStorage.setItem("checkins", JSON.stringify(checkins));
+    document.getElementById("msg").innerText = "Saved ✓";
+    setTimeout(()=>document.getElementById("msg").innerText="",2000);
+    loadRecs();
+    loadChart();
+    loadHistory();
+  }
+
+  // Load recommendations
+  function loadRecs(){
+    const list = document.getElementById("recs");
+    list.innerHTML="";
+    if(checkins.length===0){
+      list.innerHTML="<li>No data yet. Do a check-in!</li>";
+      return;
+    }
+    const latest = checkins[checkins.length-1];
+    let recs=[];
+    if(latest.mood<=4 || latest.sentiment<0){
+      recs.push("Try deep breathing for 5 minutes.");
+      recs.push("Talk to a friend or write down your thoughts.");
+      recs.push("If you feel unsafe or in crisis, contact local emergency services.");
+    } else if(latest.mood<=6){
+      recs.push("Go for a short walk to boost mood.");
+      recs.push("Try a 5–10 minute guided relaxation or stretch.");
+    } else {
+      recs.push("Keep up the good habits! Consider noting what helped today.");
+    }
+    if(latest.note.toLowerCase().includes("sleep")){
+      recs.push("Consider a consistent wind-down routine before bed.");
+    }
+    recs.forEach(r=>{
+      const li=document.createElement("li");
+      li.innerText=r;
+      list.appendChild(li);
+    });
+  }
+
+  // Render mood chart
+  function loadChart(){
+    const labels=checkins.map(d=> new Date(d.created_at).toLocaleString());
+    const values=checkins.map(d=>d.mood);
+    const ctx=document.getElementById("chart").getContext("2d");
+    if(chartInstance) chartInstance.destroy();
+    chartInstance=new Chart(ctx,{
+      type:"line",
+      data:{
+        labels,
+        datasets:[{
+          label:"Mood",
+          data:values,
+          tension:0.4,
+          borderWidth:3,
+          borderColor:"#2563eb",
+          backgroundColor:"rgba(37,99,235,0.2)",
+          fill:true,
+          pointRadius:4,
+          pointBackgroundColor:"#2563eb"
+        }]
+      },
+      options:{
+        scales:{ y:{ min:0, max:10, ticks:{ stepSize:1 } } },
+        plugins:{ legend:{ display:false } }
+      }
+    });
+  }
+
+  // Show last 5 check-ins
+  function loadHistory(){
+    const history = document.getElementById("history");
+    history.innerHTML="";
+    const lastFive = checkins.slice(-5).reverse();
+    lastFive.forEach(d=>{
+      const li=document.createElement("li");
+      li.innerText=${new Date(d.created_at).toLocaleString()} → Mood ${d.mood}/10, Note: ${d.note||"-"};
+      history.appendChild(li);
+    });
+  }
+
+  // Clear all data
+  function clearData(){
+    if(confirm("Clear all saved check-ins?")){
+      checkins=[];
+      localStorage.removeItem("checkins");
+      loadRecs();
+      loadChart();
+      loadHistory();
+    }
+  }
+
+  // Initial load
+  loadRecs();
+  loadChart();
+  loadHistory();
+</script>
+</body>
+</html>
